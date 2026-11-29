@@ -304,7 +304,7 @@ function createPhononReader({progress, report}) {
     return modelPromise;
   }
 
-  async function play(text, voice, speed, signal) {
+  async function play(text, voice, speed, signal, recibirAudio) {
     const Audio = window.AudioContext || window.webkitAudioContext;
     const audio = new Audio();
     const close = () => { if (audio.state !== 'closed') void audio.close().catch(() => {}); };
@@ -313,7 +313,9 @@ function createPhononReader({progress, report}) {
     const onAbort = () => { close(); resolveAbort(); };
     signal.addEventListener('abort', onAbort, {once: true});
     try {
-      const [model] = await Promise.all([preload(), audio.resume()]);
+      const listo = audio.resume();
+      recibirAudio(audio);
+      const [model] = await Promise.all([preload(), listo]);
       if (signal.aborted) return;
       const stream = model.stream(text, {voice, signal});
       void stream.done.catch(() => {});
@@ -362,6 +364,29 @@ function crearLectorTutoria(selector, velocidad, estado, ocupado) {
   try { elegida = localStorage.getItem(clave) || ''; } catch {}
   let worker, audio, source, temporizador, solicitud = 0;
   let activado = false;
+  let enPausa = false;
+  let audioActivo;
+  let continuarFrase;
+
+  function actualizarPausa(contexto) {
+    const cambio = enPausa ? contexto.suspend() : contexto.resume();
+    void cambio.catch(() => {});
+  }
+
+  function alternarPausa() {
+    enPausa = !enPausa;
+    if (audioActivo) actualizarPausa(audioActivo);
+    if (activado) {
+      if (enPausa) synth.pause();
+      else synth.resume();
+    }
+    if (!enPausa && continuarFrase) {
+      const continuar = continuarFrase;
+      continuarFrase = null;
+      continuar();
+    }
+    return enPausa;
+  }
 
   function voces() {
     const lista = synth?.getVoices().filter(item => /^es[-_]ES$/i.test(item.lang)) || [];
@@ -392,8 +417,14 @@ function crearLectorTutoria(selector, velocidad, estado, ocupado) {
     speechJob?.abort();
     speechJob = null;
     clearTimeout(temporizador);
-    if (activado) synth?.cancel();
+    if (activado) {
+      synth.cancel();
+      if (enPausa) synth.resume();
+    }
     activado = false;
+    enPausa = false;
+    audioActivo = null;
+    continuarFrase = null;
     if (source) {
       source.onended = null;
       source.stop();
@@ -419,8 +450,7 @@ function crearLectorTutoria(selector, velocidad, estado, ocupado) {
     let indice = 0;
 
     function finalizar(mensaje) {
-      clearTimeout(temporizador);
-      ocupado(false);
+      detener();
       estado(mensaje);
     }
 
@@ -439,6 +469,7 @@ function crearLectorTutoria(selector, velocidad, estado, ocupado) {
       function siguiente() {
         if (turno !== solicitud) return;
         if (indice === cola.length) { finalizar(''); return; }
+        if (enPausa) { continuarFrase = siguiente; return; }
         const parte = cola[indice];
         const frase = new SpeechSynthesisUtterance(parte.text);
         frase.voice = voz;
@@ -470,6 +501,8 @@ function crearLectorTutoria(selector, velocidad, estado, ocupado) {
       try {
         audio ||= new Audio();
         const ready = audio.resume();
+        audioActivo = audio;
+        if (enPausa) actualizarPausa(audio);
         ready.catch(fallo);
         if (!worker) {
           const url = URL.createObjectURL(new Blob([FUENTE_PIPER], {type:'text/javascript'}));
@@ -513,9 +546,16 @@ function crearLectorTutoria(selector, velocidad, estado, ocupado) {
       speechJob = job;
       estado('');
       const texto = cola.map(parte => parte.text.replace(/([\p{L}\p{N}])$/u, '$1.')).join(' ');
-      void phonon.play(texto, seleccion.slice(7), rate, job.signal)
+      void phonon.play(texto, seleccion.slice(7), rate, job.signal, contexto => {
+        audioActivo = contexto;
+        if (enPausa) actualizarPausa(contexto);
+      })
         .then(() => { if (turno === solicitud) finalizar(''); })
-        .catch(() => { if (turno === solicitud) probar(); });
+        .catch(() => {
+          if (turno !== solicitud) return;
+          audioActivo = null;
+          probar();
+        });
       return;
     }
     probar();
@@ -531,7 +571,7 @@ function crearLectorTutoria(selector, velocidad, estado, ocupado) {
   setTimeout(() => {
     if (selector.value.startsWith('phonon:')) void phonon.preload().catch(()=>{});
   }, 500);
-  return {hablar, detener};
+  return {hablar, detener, alternarPausa};
 }
 
 </script><style id="phonon-credits-style">.info-access-row{display:inline-flex;align-items:center;gap:.35rem;flex:none;max-width:100%}.info-access-row>.phonon-info-trigger{flex:none;min-width:2.15rem;padding:.3rem;border-radius:50%;aspect-ratio:1}.phonon-info-dialog{max-width:min(34rem,calc(100% - 2rem));max-height:85vh;overflow:auto;color:CanvasText;background:Canvas;border:1px solid currentColor;border-radius:1rem;padding:1.1rem}.phonon-info-dialog::backdrop{background:#0007}</style></head>
@@ -545,18 +585,68 @@ function crearLectorTutoria(selector, velocidad, estado, ocupado) {
 }
 .info-access-row .info-small>span{width:100%;height:100%;font-size:.95rem}
 </style>
+<style>
+#reader-pause, .reader-stop-icon, .access-universal-icon { display: none; }
+@media screen and (max-width: 700px) {
+  html { scrollbar-gutter: auto; }
+  .app-shell { padding-right: 0 !important; }
+  .page-scrollbar { display: none; }
+  .slide { width: 100%; box-sizing: border-box; }
+  .slide.active { animation: none !important; }
+  .nav-bar { left: 0; transform: none; }
+  .s1-art { align-self: center; margin-inline: auto; }
+  .reader:has(#deck-access) {
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    align-items: center;
+    column-gap: 4px;
+    padding: 4px 6px;
+  }
+  #phonon-info-trigger { grid-area: 1 / 1; width: 44px; min-height: 44px; text-decoration: none; }
+  .reader:has(#deck-access) .reader-row {
+    grid-area: 1 / 2;
+    justify-content: center;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  #deck-access { grid-area: 1 / 3; }
+  #deck-access #access-toggle {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    padding: 0;
+  }
+  #access-toggle::after, #access-toggle[aria-expanded="true"]::after,
+  .reader-stop-text, .access-toggle-text { display: none; }
+  .access-universal-icon, .reader-stop-icon { display: block; }
+  .reader #reader-play, .reader #reader-pause, .reader #reader-stop {
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    min-height: 38px;
+    min-width: 38px;
+    padding: 2px 8px;
+    font-size: .82rem;
+    text-decoration: none;
+  }
+  .reader #reader-pause, .reader #reader-stop { padding-inline: 0; }
+  #deck-access #reader-options { min-width: 0; }
+  #deck-access .reader-settings { display: grid; }
+  #deck-access .reader-settings select { width: 100%; min-width: 0; }
+}
+</style>
 <body data-template-id="__page-root" style="background: rgb(250, 248, 245);">
   <div class="app-shell">
 
   <aside class="reader" aria-label="Lectura en voz alta">
-   <div class="reader-row"><button id="reader-play" type="button">Escuchar</button><button id="reader-stop" type="button" disabled>Detener</button>
-    <details><summary>Elegir voz y velocidad</summary><div class="reader-settings">
+   <div class="reader-row"><button id="reader-play" type="button">Escuchar</button><button id="reader-pause" type="button" aria-label="Pausar" title="Pausar" disabled><span aria-hidden="true">Ⅱ</span></button><button id="reader-stop" type="button" aria-label="Detener" title="Detener" disabled><span class="reader-stop-text">Detener</span><span class="reader-stop-icon" aria-hidden="true">■</span></button>
+    <details id="reader-options"><summary>Elegir voz y velocidad</summary><div class="reader-settings">
      <label for="reader-voice">Voz en español<select id="reader-voice" disabled><option>Cargando voces…</option></select></label>
      <label for="reader-rate">Velocidad<select id="reader-rate"><option value="0.65">Más despacio</option><option value="0.9">Un poco más despacio</option><option value="1" selected>Normal</option><option value="1.1">Un poco más rápido</option></select></label>
      <button id="reader-preview" type="button" disabled>Probar voz</button>
     </div></details>
    </div>
-<div id="deck-access"><div class="info-access-row"><button type="button" class="info-small phonon-info-trigger" aria-label="Información" aria-haspopup="dialog" aria-controls="phonon-info-dialog" id="phonon-info-trigger">ⓘ</button><button type="button" id="access-toggle" aria-expanded="false" aria-controls="access-panel">Accesibilidad</button></div>
+<div id="deck-access"><div class="info-access-row"><button type="button" class="info-small phonon-info-trigger" aria-label="Información" aria-haspopup="dialog" aria-controls="phonon-info-dialog" id="phonon-info-trigger">ⓘ</button><button type="button" id="access-toggle" aria-expanded="false" aria-controls="access-panel" aria-label="Accesibilidad"><span class="access-toggle-text">Accesibilidad</span><svg class="access-universal-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle cx="12" cy="6.5" r="1" fill="currentColor" stroke="none"/><path d="M7 10h10m-5 0v4m0 0-2.5 4m2.5-4 2.5 4"/></svg></button></div>
  
  <div id="access-panel" class="access-panel" hidden>
   <div class="access-size" role="group" aria-label="Tamaño de letra">
@@ -887,7 +977,18 @@ window.addEventListener('scroll',syncScrollbar,{passive:true});window.addEventLi
  const play=document.getElementById('reader-play'), stopButton=document.getElementById('reader-stop'), voiceSelect=document.getElementById('reader-voice'), rateSelect=document.getElementById('reader-rate'), preview=document.getElementById('reader-preview'), status=document.getElementById('reader-status');
  const key='te-suena-historia-reader';
  try {const saved=JSON.parse(localStorage.getItem(key)||'{}');if(['0.65','0.9','1','1.1'].includes(String(saved.rate)))rateSelect.value=String(saved.rate);}catch{}
- const lector=crearLectorTutoria(voiceSelect,rateSelect,mensaje=>status.textContent=mensaje,leyendo=>stopButton.disabled=!leyendo);
+ const pauseButton=document.getElementById('reader-pause');
+ function showPause(paused){
+  const label=paused?'Reanudar':'Pausar';
+  pauseButton.setAttribute('aria-label',label);
+  pauseButton.title=label;
+  pauseButton.firstElementChild.textContent=paused?'▶':'Ⅱ';
+ }
+ const lector=crearLectorTutoria(voiceSelect,rateSelect,mensaje=>status.textContent=mensaje,leyendo=>{
+  stopButton.disabled=pauseButton.disabled=!leyendo;
+  if(!leyendo)showPause(false);
+ });
+ pauseButton.addEventListener('click',()=>showPause(lector.alternarPausa()));
  function stop(){lector.detener();status.textContent='';}
  window.addEventListener('study-reader-stop',stop);
  window.addEventListener('pagehide',stop);
@@ -932,6 +1033,23 @@ window.addEventListener('scroll',syncScrollbar,{passive:true});window.addEventLi
   panel.hidden = !open;
   toggle.setAttribute('aria-expanded', String(open));
  }
+ const reader = menu.closest('.reader');
+ const row = reader.querySelector('.reader-row');
+ const info = document.getElementById('phonon-info-trigger');
+ const infoRow = info.parentElement;
+ const options = document.getElementById('reader-options');
+ const mobile = matchMedia('(max-width: 700px)');
+ function placeControls() {
+  if (mobile.matches) {
+   reader.prepend(info);
+   panel.append(options);
+  } else {
+   infoRow.prepend(info);
+   row.append(options);
+  }
+ }
+ placeControls();
+ mobile.addEventListener('change', placeControls);
  toggle.addEventListener('click', () => setOpen(panel.hidden));
  const button = name => menu.querySelector('[data-access="' + name + '"]');
  const body = document.body;
