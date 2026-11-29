@@ -586,7 +586,7 @@ function crearLectorTutoria(selector, velocidad, estado, ocupado) {
 .info-access-row .info-small>span{width:100%;height:100%;font-size:.95rem}
 </style>
 <style>
-#reader-pause, .reader-stop-icon, .access-universal-icon, .firma-portada-movil { display: none; }
+.firma-portada-movil { display: none; }
 @media screen and (max-width: 700px) {
   html { scrollbar-gutter: auto; }
   .app-shell { padding-right: 0 !important; }
@@ -608,6 +608,8 @@ function crearLectorTutoria(selector, velocidad, estado, ocupado) {
     font-size: .9rem;
     text-align: center;
   }
+}
+@media screen {
   .reader:has(#deck-access) {
     grid-template-columns: 44px minmax(0, 1fr) 44px;
     align-items: center;
@@ -628,8 +630,7 @@ function crearLectorTutoria(selector, velocidad, estado, ocupado) {
     width: 44px;
     padding: 0;
   }
-  #access-toggle::after, #access-toggle[aria-expanded="true"]::after,
-  .reader-stop-text, .access-toggle-text { display: none; }
+  #access-toggle::after, #access-toggle[aria-expanded="true"]::after { display: none; }
   .access-universal-icon, .reader-stop-icon { display: block; }
   .reader #reader-play, .reader #reader-pause, .reader #reader-stop {
     display: grid;
@@ -652,14 +653,10 @@ function crearLectorTutoria(selector, velocidad, estado, ocupado) {
   <div class="app-shell">
 
   <aside class="reader" aria-label="Lectura en voz alta">
-   <div class="reader-row"><button id="reader-play" type="button">Escuchar</button><button id="reader-pause" type="button" aria-label="Pausar" title="Pausar" disabled><span aria-hidden="true">Ⅱ</span></button><button id="reader-stop" type="button" aria-label="Detener" title="Detener" disabled><span class="reader-stop-text">Detener</span><span class="reader-stop-icon" aria-hidden="true">■</span></button>
-    <details id="reader-options"><summary>Elegir voz y velocidad</summary><div class="reader-settings">
-     <label for="reader-voice">Voz en español<select id="reader-voice" disabled><option>Cargando voces…</option></select></label>
-     <label for="reader-rate">Velocidad<select id="reader-rate"><option value="0.65">Más despacio</option><option value="0.9">Un poco más despacio</option><option value="1" selected>Normal</option><option value="1.1">Un poco más rápido</option></select></label>
-     <button id="reader-preview" type="button" disabled>Probar voz</button>
-    </div></details>
+   <button type="button" class="info-small phonon-info-trigger" aria-label="Información" aria-haspopup="dialog" aria-controls="phonon-info-dialog" id="phonon-info-trigger">ⓘ</button>
+   <div class="reader-row"><button id="reader-play" type="button">Escuchar</button><button id="reader-pause" type="button" aria-label="Pausar" title="Pausar" disabled><span aria-hidden="true">Ⅱ</span></button><button id="reader-stop" type="button" aria-label="Detener" title="Detener" disabled><span class="reader-stop-icon" aria-hidden="true">■</span></button>
    </div>
-<div id="deck-access"><div class="info-access-row"><button type="button" class="info-small phonon-info-trigger" aria-label="Información" aria-haspopup="dialog" aria-controls="phonon-info-dialog" id="phonon-info-trigger">ⓘ</button><button type="button" id="access-toggle" aria-expanded="false" aria-controls="access-panel" aria-label="Accesibilidad"><span class="access-toggle-text">Accesibilidad</span><svg class="access-universal-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle cx="12" cy="6.5" r="1" fill="currentColor" stroke="none"/><path d="M7 10h10m-5 0v4m0 0-2.5 4m2.5-4 2.5 4"/></svg></button></div>
+<div id="deck-access"><button type="button" id="access-toggle" aria-expanded="false" aria-controls="access-panel" aria-label="Accesibilidad"><svg class="access-universal-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle cx="12" cy="6.5" r="1" fill="currentColor" stroke="none"/><path d="M7 10h10m-5 0v4m0 0-2.5 4m2.5-4 2.5 4"/></svg></button>
  
  <div id="access-panel" class="access-panel" hidden>
   <div class="access-size" role="group" aria-label="Tamaño de letra">
@@ -681,6 +678,11 @@ function crearLectorTutoria(selector, velocidad, estado, ocupado) {
    <option value="light">Negro sobre blanco</option>
   </select>
   <button type="button" data-access="reset">Presentación original</button>
+    <details id="reader-options"><summary>Elegir voz y velocidad</summary><div class="reader-settings">
+     <label for="reader-voice">Voz en español<select id="reader-voice" disabled><option>Cargando voces…</option></select></label>
+     <label for="reader-rate">Velocidad<select id="reader-rate"><option value="0.65">Más despacio</option><option value="0.9">Un poco más despacio</option><option value="1" selected>Normal</option><option value="1.1">Un poco más rápido</option></select></label>
+     <button id="reader-preview" type="button" disabled>Probar voz</button>
+    </div></details>
  </div>
 </div>
    <p id="reader-status" class="reader-status" role="status" aria-live="polite"></p>
@@ -1047,23 +1049,6 @@ window.addEventListener('scroll',syncScrollbar,{passive:true});window.addEventLi
   panel.hidden = !open;
   toggle.setAttribute('aria-expanded', String(open));
  }
- const reader = menu.closest('.reader');
- const row = reader.querySelector('.reader-row');
- const info = document.getElementById('phonon-info-trigger');
- const infoRow = info.parentElement;
- const options = document.getElementById('reader-options');
- const mobile = matchMedia('(max-width: 700px)');
- function placeControls() {
-  if (mobile.matches) {
-   reader.prepend(info);
-   panel.append(options);
-  } else {
-   infoRow.prepend(info);
-   row.append(options);
-  }
- }
- placeControls();
- mobile.addEventListener('change', placeControls);
  toggle.addEventListener('click', () => setOpen(panel.hidden));
  const button = name => menu.querySelector('[data-access="' + name + '"]');
  const body = document.body;
